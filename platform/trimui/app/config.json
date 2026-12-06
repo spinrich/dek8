@@ -1,0 +1,6 @@
+{
+  "label": "Dek8",
+  "icon": "icon.png",
+  "launch": "launch.sh",
+  "description": "8-voice MPE divide-down synthesizer"
+}
