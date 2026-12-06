@@ -1,1 +1,15 @@
-
+name: build-trimui
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build cross-compiler image
+        run: docker build -t dek8-trimui platform/trimui
+      - name: Build Dek8 for TrimUI
+        run: docker run --rm -v "$PWD":/src dek8-trimui sh platform/trimui/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dek8-trimui
+          path: dist/Dek8
