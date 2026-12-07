@@ -2,12 +2,17 @@
 #include "synth.h"
 #include <cstdio>
 #include <cstring>
+#include <cerrno>
 
 #ifdef __linux__
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
 #include <glob.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <arpa/inet.h>
+#include <sys/socket.h>
 #endif
 #ifdef _WIN32
 #include <windows.h>
@@ -31,6 +36,7 @@ void MidiIn::start(Synth* s, SDL_AudioDeviceID d) {
 #ifdef __linux__
     running = true;
     th = std::thread([this] { run(); });
+    bridgeTh = std::thread([this] { runBridge(); });
 #elif defined(_WIN32)
     if (midiInGetNumDevs() > 0) {
         HMIDIIN h = nullptr;
@@ -49,6 +55,7 @@ void MidiIn::start(Synth* s, SDL_AudioDeviceID d) {
 void MidiIn::stop() {
     running = false;
     if (th.joinable()) th.join();
+    if (bridgeTh.joinable()) bridgeTh.join();
 #ifdef _WIN32
     if (winHandle) {
         HMIDIIN h = (HMIDIIN)winHandle;
@@ -60,9 +67,11 @@ void MidiIn::stop() {
 
 std::string MidiIn::status() const {
     std::string mode = synth && synth->mpe ? " (MPE)" : "";
+    if (connected && bridgeConnected) return std::string("MIDI IN: ") + devName + " + USB BRIDGE" + mode;
     if (connected) return std::string("MIDI IN: ") + devName + mode;
+    if (bridgeConnected) return std::string("MIDI IN: USB BRIDGE (COMPUTER)") + mode;
 #ifdef __linux__
-    return "MIDI IN: NONE - PLUG IN THE OSMOSE (USB)";
+    return "MIDI IN: NONE - PLUG IN THE OSMOSE OR START THE BRIDGE";
 #elif defined(_WIN32)
     return "MIDI IN: NO WINDOWS MIDI INPUT FOUND";
 #else
@@ -113,8 +122,7 @@ void MidiIn::handle(unsigned char st, unsigned char d1, unsigned char d2) {
 void MidiIn::run() {
 #ifdef __linux__
     int fd = -1;
-    unsigned char runStatus = 0, data[2];
-    int need = 0, have = 0;
+    MidiParser parser;
     while (running) {
         if (fd < 0) {
             glob_t gl;
@@ -127,6 +135,7 @@ void MidiIn::run() {
             globfree(&gl);
             if (fd < 0) { SDL_Delay(1000); continue; }
             connected = 1;
+            parser.reset();
         }
         pollfd p{fd, POLLIN, 0};
         int r = poll(&p, 1, 100);
@@ -137,25 +146,72 @@ void MidiIn::run() {
         unsigned char buf[512];
         ssize_t n = read(fd, buf, sizeof buf);
         if (n <= 0) { if (n == 0) { close(fd); fd = -1; connected = 0; } continue; }
-        for (ssize_t i = 0; i < n; i++) {
-            unsigned char b = buf[i];
-            if (b >= 0xF8) { handleRealtime(b); continue; }   // realtime can interleave anywhere
-            if (b & 0x80) {
-                if (b >= 0xF0) { runStatus = 0; continue; }   // sysex/common: ignore
-                runStatus = b;
-                have = 0;
-                int t = b & 0xF0;
-                need = (t == 0xC0 || t == 0xD0) ? 1 : 2;
-                continue;
-            }
-            if (!runStatus) continue;
-            data[have++] = b;
-            if (have == need) {
-                handle(runStatus, data[0], need > 1 ? data[1] : 0);
-                have = 0;
-            }
-        }
+        parser.feed(buf, (long)n,
+            [this](unsigned char s, unsigned char a, unsigned char b) { handle(s, a, b); },
+            [this](unsigned char b) { handleRealtime(b); });
     }
     if (fd >= 0) close(fd);
+#endif
+}
+
+// PC bridge: accepts one TCP client at a time on 127.0.0.1:BRIDGE_PORT and treats what it
+// sends as a raw MIDI byte stream. The Mac reaches this port through `adb forward` over the
+// USB cable (adbd on the Brick connects to 127.0.0.1 on our side).
+void MidiIn::runBridge() {
+#ifdef __linux__
+    int ls = -1;
+    while (running && ls < 0) {
+        ls = socket(AF_INET, SOCK_STREAM, 0);
+        if (ls < 0) { SDL_Delay(1000); continue; }
+        int one = 1;
+        setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_port = htons(BRIDGE_PORT);
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (bind(ls, (sockaddr*)&a, sizeof a) < 0 || listen(ls, 1) < 0) {
+            std::fprintf(stderr, "midi bridge: cannot listen on port %d\n", BRIDGE_PORT);
+            close(ls); ls = -1; SDL_Delay(2000);
+        }
+    }
+    if (ls < 0) return;
+    std::fprintf(stderr, "midi bridge: listening on 127.0.0.1:%d\n", BRIDGE_PORT);
+
+    int cs = -1;
+    MidiParser parser;
+    while (running) {
+        if (cs < 0) {
+            pollfd p{ls, POLLIN, 0};
+            if (poll(&p, 1, 200) <= 0) continue;
+            cs = accept(ls, nullptr, nullptr);
+            if (cs < 0) continue;
+            int one = 1;
+            setsockopt(cs, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+            // greeting: lets the bridge tell a live Dek8 apart from an adb forward to nothing
+            const char hello[] = "DEK8\n";
+            if (send(cs, hello, sizeof hello - 1, MSG_NOSIGNAL) < 0) { close(cs); cs = -1; continue; }
+            parser.reset();
+            bridgeConnected = 1;
+            std::fprintf(stderr, "midi bridge: connected\n");
+        }
+        pollfd p{cs, POLLIN, 0};
+        int r = poll(&p, 1, 200);
+        if (r == 0 || (r < 0 && errno == EINTR)) continue;
+        unsigned char buf[512];
+        ssize_t n = r > 0 ? recv(cs, buf, sizeof buf, 0) : -1;
+        if (n <= 0) {
+            close(cs); cs = -1; bridgeConnected = 0;
+            SDL_LockAudioDevice(dev);
+            synth->allNotesOff();                 // don't leave notes hanging if the cable is pulled
+            SDL_UnlockAudioDevice(dev);
+            std::fprintf(stderr, "midi bridge: disconnected\n");
+            continue;
+        }
+        parser.feed(buf, (long)n,
+            [this](unsigned char s, unsigned char a, unsigned char b) { handle(s, a, b); },
+            [this](unsigned char b) { handleRealtime(b); });
+    }
+    if (cs >= 0) close(cs);
+    close(ls);
 #endif
 }

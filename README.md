@@ -84,6 +84,24 @@ Other MIDI messages:
 
 On Windows, the first WinMM input port is used for testing.
 
+### Playing Dek8 from a Mac DAW over the USB-C cable
+
+The Brick's kernel has no USB-MIDI gadget, so it can't show up as a MIDI device on a computer.
+Instead, `tools/mac-bridge` creates a virtual MIDI port called **Dek8** on the Mac and sends its
+MIDI to the Brick through ADB (which the stock firmware already runs over USB). Dek8 listens for
+it on 127.0.0.1:7008, alongside any USB-MIDI device.
+
+1. On the Mac, put the `mac-bridge` folder somewhere handy. Download Google's **SDK Platform-Tools
+   for Mac**, unzip it, and put the `platform-tools` folder inside `mac-bridge`.
+2. Connect the Brick to the Mac with the USB-C cable and open Dek8 on the Brick.
+3. First time only: open Terminal, type `sh ` (with a space), drag `Start Dek8 Bridge.command`
+   into the window and press Return. It builds the bridge (installing Apple's Command Line Tools
+   if needed). After that, just double-click `Start Dek8 Bridge.command`.
+4. When it says **CONNECTED**, choose **Dek8** as the MIDI output of a track in Reaper or Ableton.
+   The PRESETS page on the Brick shows `MIDI IN: USB BRIDGE`.
+
+Leave the bridge window open while playing. It reconnects by itself if the cable or Dek8 restarts.
+
 **Desktop keys**: arrows = D-pad, X = A, Z = B, S = X, A = Y, Q/W = L1/R1, 1/2 = L2/R2,
 Backspace = SELECT, Enter = START, Esc = MENU, L = L3. The mouse also works: click to focus, drag to
 change a value, drag across sliders to draw a waveform, and use the wheel for fine steps.
