@@ -13,3 +13,16 @@ jobs:
         with:
           name: Dek8-trimui
           path: dist/Dek8
+  mac-bridge:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile-check the Mac MIDI bridge
+        working-directory: tools/mac-bridge
+        run: clang++ -std=c++17 -O2 -Wall -o /tmp/dek8-bridge dek8-bridge.cpp -framework CoreMIDI -framework CoreFoundation
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dek8-mac-bridge
+          path: |
+            tools/mac-bridge/dek8-bridge.cpp
+            tools/mac-bridge/Start Dek8 Bridge.command
