@@ -1,0 +1,5 @@
+{
+  "label": "MidiCheck",
+  "launch": "launch.sh",
+  "description": "Checks if USB MIDI device mode is possible (read-only)"
+}

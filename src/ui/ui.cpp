@@ -1,5 +1,6 @@
 // UI logic: settings, page layouts, navigation and editing. Drawing is in ui_draw.cpp.
 #include "ui.h"
+#include "../midi.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -67,6 +68,7 @@ void Ui::loadSettings() {
             else if (!std::strcmp(line, "fxfrom")) fxFrom = iv ? 1 : 0;
             else if (!std::strcmp(line, "mpe")) mpe = iv ? 1 : 0;
             else if (!std::strcmp(line, "morphcc")) morphCc = std::max(0, std::min(31, iv));
+            else if (!std::strcmp(line, "usbhost")) usbHost = iv ? 1 : 0;
             else if (!std::strcmp(line, "presetA") && iv >= 0 && iv < kNumPresets) presetA = iv;
             else if (!std::strcmp(line, "presetB") && iv >= 0 && iv < kNumPresets) presetB = iv;
         }
@@ -79,13 +81,14 @@ void Ui::loadSettings() {
     synth->fxFrom = fxFrom;
     synth->mpe = mpe != 0;
     unlock();
+    if (usbHost) setUsbPortHost(true);   // COMPUTER is the firmware's own mode: leave it alone
 }
 
 void Ui::saveSettings() {
     FILE* f = std::fopen(settingsPath.c_str(), "w");
     if (!f) return;
-    std::fprintf(f, "skin=%d\nscale=%d\nroot=%d\noctave=%d\nmorph=%.4f\nfxfrom=%d\nmpe=%d\nmorphcc=%d\npresetA=%d\npresetB=%d\n",
-                 skin, scale, root, keysOct, synth->morph, synth->fxFrom, synth->mpe ? 1 : 0, morphCc, presetA, presetB);
+    std::fprintf(f, "skin=%d\nscale=%d\nroot=%d\noctave=%d\nmorph=%.4f\nfxfrom=%d\nmpe=%d\nmorphcc=%d\npresetA=%d\npresetB=%d\nusbhost=%d\n",
+                 skin, scale, root, keysOct, synth->morph, synth->fxFrom, synth->mpe ? 1 : 0, morphCc, presetA, presetB, usbHost);
     std::fclose(f);
 }
 
@@ -284,8 +287,9 @@ void Ui::buildPresets() {
     addButton(A_COPY_BA, 786, 478, 210, 36, "COPY B>A");
     addButton(A_SWAP, 556, 524, 210, 36, "SWAP A/B");
     addButton(A_CLEAR_SLOT, 786, 524, 210, 36, "CLEAR SLOT");
-    Ctrl sk{C_SKIN, 556, 596, 210, 38}; sk.label = "SKIN"; ctrls.push_back(sk);
-    Ctrl mp{C_MPE, 786, 596, 210, 38}; mp.label = "MIDI MODE"; ctrls.push_back(mp);
+    Ctrl sk{C_SKIN, 556, 596, 140, 38}; sk.label = "SKIN"; ctrls.push_back(sk);
+    Ctrl mp{C_MPE, 706, 596, 140, 38}; mp.label = "MIDI MODE"; ctrls.push_back(mp);
+    Ctrl us{C_USB, 856, 596, 140, 38}; us.label = "USB PORT"; ctrls.push_back(us);
     Ctrl sc{C_SCALE, 556, 662, 210, 38}; sc.label = "KEYS SCALE"; ctrls.push_back(sc);
     Ctrl rt{C_ROOT, 786, 662, 210, 38}; rt.label = "KEYS ROOT"; ctrls.push_back(rt);
 }
@@ -327,6 +331,7 @@ std::string Ui::valueText(const Ctrl& c) {
         case C_TARGET: return target ? "PATCH B" : "PATCH A";
         case C_FXFROM: return synth->fxFrom ? "PATCH B" : "PATCH A";
         case C_MPE: return synth->mpe ? "MPE" : "SINGLE CH";
+        case C_USB: return usbHost ? "KEYBOARD" : "COMPUTER";
         case C_SKIN: return kSkins[skin].name;
         case C_SCALE: return kScales[scale].name;
         case C_ROOT: return kNoteNames[root];
@@ -411,6 +416,11 @@ void Ui::adjust(const Ctrl& c, float steps, bool fine) {
         case C_TARGET: target ^= 1; break;
         case C_FXFROM: synth->fxFrom ^= 1; break;
         case C_MPE: synth->mpe = !synth->mpe; break;
+        case C_USB:
+            usbHost ^= 1;
+            setUsbPortHost(usbHost != 0);
+            toast(usbHost ? "USB: KEYBOARD/OSMOSE (NO CHARGING)" : "USB: COMPUTER");
+            break;
         case C_SKIN: skin = ((skin + (int)steps) % kNumSkins + kNumSkins) % kNumSkins; break;
         case C_SCALE: scale = ((scale + (int)steps) % kNumScales + kNumScales) % kNumScales; break;
         case C_ROOT: root = ((root + (int)steps) % 12 + 12) % 12; break;
@@ -575,7 +585,7 @@ void Ui::activate(const Ctrl& c) {
         case C_BUTTON: doAction(c.a); break;
         case C_PRESET: loadPreset(c.a, 0); break;
         case C_RADIO: lock(); P(c.a).p[c.a] = (float)c.b; unlock(); break;
-        case C_TOGGLE: case C_TARGET: case C_FXFROM: case C_MPE: case C_SKIN: adjust(c, 1, false); break;
+        case C_TOGGLE: case C_TARGET: case C_FXFROM: case C_MPE: case C_USB: case C_SKIN: adjust(c, 1, false); break;
         case C_NAME: grabbed = !grabbed; if (grabbed) nameCursor = 0; break;
         default: grabbed = !grabbed; break;
     }
@@ -760,7 +770,7 @@ void Ui::mouseDown(int x, int y) {
             focus[page] = i;
             switch (c.type) {
                 case C_BUTTON: case C_PRESET: case C_RADIO: case C_TOGGLE: case C_TARGET: case C_FXFROM:
-                case C_MPE: case C_SKIN: activate(c); break;
+                case C_MPE: case C_USB: case C_SKIN: activate(c); break;
                 case C_ENUM: case C_MODSRC: case C_MODDST: case C_SCALE: case C_ROOT: case C_SAVESLOT:
                 case C_FXSLOT: adjust(c, 1, false); break;
                 default: break;

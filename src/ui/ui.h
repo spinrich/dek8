@@ -19,7 +19,7 @@ enum Page { P_OSC, P_FILTER, P_ENV, P_LFO, P_MATRIX, P_VOICES, P_FX1, P_FX2, P_P
 enum CtrlType {
     C_KNOB, C_ENUM, C_RADIO, C_TOGGLE, C_SLIDER, C_OCTAVE, C_MODSRC, C_MODDST, C_MODAMT,
     C_BUTTON, C_PRESET, C_MORPH, C_TARGET, C_SKIN, C_SCALE, C_ROOT, C_FXSLOT, C_NAME,
-    C_SAVESLOT, C_FXFROM, C_MPE
+    C_SAVESLOT, C_FXFROM, C_MPE, C_USB
 };
 
 enum Action { A_SAVE, A_INIT, A_COPY_AB, A_COPY_BA, A_SWAP, A_RANDOM, A_SHAPE_A, A_SHAPE_B, A_CLEAR_SLOT };
@@ -60,6 +60,7 @@ public:
         if (sk >= 0 && sk < kNumSkins) skin = sk;
     }
     int morphCc = 16;
+    int usbHost = 0;           // USB PORT: 0 = COMPUTER (device, for the Mac bridge), 1 = KEYBOARD (host)
     bool quitRequested = false;
 
 private:

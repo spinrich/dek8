@@ -459,7 +459,7 @@ void Ui::drawCtrl(const Ctrl& c, bool foc) {
             drawButtonCtrl(c, foc, t, on);
             break;
         }
-        case C_TARGET: case C_FXFROM: case C_MPE: {
+        case C_TARGET: case C_FXFROM: case C_MPE: case C_USB: {
             g.text(c.x, c.y - 15, c.label, 1.5f, s.legend);
             drawButtonCtrl(c, foc, valueText(c), true);
             break;

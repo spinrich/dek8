@@ -19,6 +19,30 @@
 #include <mmsystem.h>
 #endif
 
+static std::atomic<int> g_usbHost{0};
+
+void setUsbPortHost(bool host) {
+    g_usbHost = host ? 1 : 0;
+#ifdef __linux__
+    const std::string base = "/sys/devices/platform/soc/usbc0/";
+    // reading usb_host / usb_device is what switches the role on this kernel
+    auto trigger = [&](const char* f) {
+        if (FILE* fp = std::fopen((base + f).c_str(), "r")) {
+            char b[64];
+            size_t n = std::fread(b, 1, sizeof b, fp);
+            (void)n;
+            std::fclose(fp);
+        }
+    };
+    auto put = [&](const char* f, const char* v) {
+        if (FILE* fp = std::fopen((base + f).c_str(), "w")) { std::fputs(v, fp); std::fclose(fp); }
+    };
+    if (host) { trigger("usb_host"); put("axp_5v", "1"); }   // 5 V out powers the cable
+    else      { put("axp_5v", "0"); trigger("usb_device"); }
+    std::fprintf(stderr, "usb port: %s\n", host ? "host (keyboard)" : "device (computer)");
+#endif
+}
+
 #ifdef _WIN32
 static void CALLBACK winMidiProc(HMIDIIN, UINT msg, DWORD_PTR inst, DWORD_PTR p1, DWORD_PTR) {
     if (msg != MIM_DATA) return;
@@ -71,7 +95,8 @@ std::string MidiIn::status() const {
     if (connected) return std::string("MIDI IN: ") + devName + mode;
     if (bridgeConnected) return std::string("MIDI IN: USB BRIDGE (COMPUTER)") + mode;
 #ifdef __linux__
-    return "MIDI IN: NONE - PLUG IN THE OSMOSE OR START THE BRIDGE";
+    if (g_usbHost) return "MIDI IN: NONE - PLUG THE OSMOSE CABLE INTO THE BRICK";
+    return "MIDI IN: NONE - START BRIDGE (OSMOSE: USB PORT=KEYBOARD)";
 #elif defined(_WIN32)
     return "MIDI IN: NO WINDOWS MIDI INPUT FOUND";
 #else

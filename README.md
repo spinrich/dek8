@@ -65,8 +65,11 @@ Choose the scale and root on the PRESETS page.
 ## MIDI / Osmose
 
 On Linux, any class-compliant USB-MIDI device on `/dev/snd/midiC*D*` is opened automatically.
-The Brick Pro's kernel must support USB host mode and USB-MIDI for this to work. The status line
-on the PRESETS page shows what was found.
+On the Brick, first set **USB PORT** on the PRESETS page to **KEYBOARD**. That switches the USB-C
+port to host mode and turns on its 5 V output to power the cable or keyboard. The Brick can't
+charge in this mode. **COMPUTER** (the default) is the firmware's normal device mode, which the
+Mac bridge needs. Dek8 switches the port back to COMPUTER when it quits. The status line on the
+PRESETS page shows what was found.
 
 Osmose setup:
 

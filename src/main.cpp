@@ -295,6 +295,7 @@ int main(int argc, char** argv) {
 
     if (!shotPath) ui.saveSettings();
     midi.stop();
+    if (ui.usbHost) setUsbPortHost(false);   // give the port back to the firmware (charging, ADB)
     if (dev) SDL_CloseAudioDevice(dev);
     ui.shutdown();
     if (pad) SDL_GameControllerClose(pad);

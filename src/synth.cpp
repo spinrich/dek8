@@ -12,6 +12,7 @@ static double nowSeconds() {
 
 void Synth::init(float sampleRate) {
     sr = sampleRate;
+    cutCoef = 1.f - std::exp(-1.f / (0.008f * sr));   // 2 x 8 ms one-pole stages
     patchA.init();
     patchB.init();
     for (int i = 0; i < kNumVoices; i++) {
@@ -93,6 +94,7 @@ void Synth::startVoice(Voice& v, int note, float vel, int ch, bool retrigger, in
         v.fltUsed = 0;
         v.ampPrev = 0.f;
         v.cutPrev = -1.f;
+        v.cutSm1 = -1.f;
         v.semisPrev = -1000.f;
         v.pressure = 0.f;
         std::memset(v.dst, 0, sizeof v.dst);
@@ -512,6 +514,7 @@ void Synth::renderVoice(Voice& v, int n, double beat0, double beatInc) {
     float dstNew[D_COUNT];
     std::memset(dstNew, 0, sizeof dstNew);
     float slowFast[kNumFastDests] = {};
+    float cutCtl = 0.f;   // MIDI / stick controllers routed to cutoff (smoothed with the knob)
     float fastBuf[kNumFastDests][kBlock];
     bool fastUsed[kNumFastDests] = {};
     float oscFm[2] = {0.f, 0.f};
@@ -536,6 +539,9 @@ void Synth::renderVoice(Voice& v, int n, double beat0, double beatInc) {
                 fastAdd(fd, shBuf, m.amount);
             } else if (m.src == S_NOISE) {
                 fastAdd(fd, noise, m.amount);
+            } else if (m.dst == D_CUTOFF && m.src >= S_PRESSURE && m.src <= S_JOY_Y) {
+                // pressure, slide, note bend, mod wheel, sticks: 7-bit / frame-rate steps
+                cutCtl += src[m.src] * m.amount;
             } else {
                 slowFast[fd] += src[m.src] * m.amount;
             }
@@ -651,17 +657,28 @@ void Synth::renderVoice(Voice& v, int n, double beat0, double beatInc) {
     if (isLast) mon.liveMix = mixNow;
 
     // --- filter (per-sample cutoff) ---
-    float cutN = p[FLT_CUTOFF] + e2 * p[FLT_ENV] +
+    // The CUTOFF knob (and crossfader) plus MIDI/stick controllers routed to cutoff arrive in
+    // steps: D-pad increments, 30 fps stick updates, 7-bit CCs, one update per audio buffer.
+    // That part glides through a 2-pole smoother (2 x 8 ms), so sweeps have no zipper steps.
+    // Envelope, key, velocity and LFO/audio-rate modulation stay unsmoothed and sharp.
+    float cutKnob = p[FLT_CUTOFF] + cutCtl;
+    float cutN = e2 * p[FLT_ENV] +
                  p[FLT_KEYTRK] * (v.pitch - 60.f) / 119.6f + (v.vel - 0.5f) * p[FLT_VEL] * 0.4f;
     if (v.cutPrev < -0.5f) v.cutPrev = cutN;
+    if (v.cutSm1 < -0.5f) v.cutSm1 = v.cutSm2 = cutKnob;
     float cutHz[kBlock];
     {
         float cStep = (cutN - v.cutPrev) * invN;
+        float s1 = v.cutSm1, s2 = v.cutSm2;
+        const float k = cutCoef;
         for (int i = 0; i < n; i++) {
-            float c = clampf(v.cutPrev + cStep * (i + 1) + fastAt(3, i), 0.f, 1.05f);
+            s1 += (cutKnob - s1) * k;
+            s2 += (s1 - s2) * k;
+            float c = clampf(s2 + v.cutPrev + cStep * (i + 1) + fastAt(3, i), 0.f, 1.05f);
             cutHz[i] = 20.f * fastExp2(c * 9.9657843f);
         }
-        if (isLast) mon.liveCutoff = clampf(cutN + slowFast[3], 0.f, 1.05f);
+        v.cutSm1 = s1; v.cutSm2 = s2;
+        if (isLast) mon.liveCutoff = clampf(s2 + cutN + slowFast[3], 0.f, 1.05f);
         v.cutPrev = cutN;
     }
     float res = clampf(p[FLT_RES] + dst[D_RES], 0.f, 1.02f);

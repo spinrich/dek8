@@ -20,6 +20,12 @@
 
 class Synth;
 
+// The Brick's one USB-C port is either a USB *device* (what the stock firmware uses: ADB,
+// so the Mac bridge works, and charging) or a USB *host* that powers and reads a
+// USB-MIDI cable or keyboard. Switches the Allwinner OTG port the same way the firmware's
+// usb_host.sh / usb_device.sh do. Does nothing off the device.
+void setUsbPortHost(bool host);
+
 // Turns a raw MIDI byte stream (running status, interleaved realtime) into messages.
 struct MidiParser {
     unsigned char runStatus = 0, data[2] = {};

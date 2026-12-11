@@ -30,6 +30,7 @@ struct Voice {
     float drift = 0.f, driftTgt = 0.f;
     float ampPrev = 0.f, panL = 0.707f, panR = 0.707f, panNow = 0.f;
     float cutPrev = -1.f;
+    float cutSm1 = -1.f, cutSm2 = 0.f;      // 2-pole glide on knob + controller cutoff
     float pressure = 0.f, slide = 0.f;
     float dst[D_COUNT] = {};                 // control-rate destinations (previous block)
     float fastSlowPrev[kNumFastDests] = {};  // control-rate part of audio-rate dests
@@ -114,6 +115,7 @@ public:
 
 private:
     float sr = 48000.f;
+    float cutCoef = 0.f;        // per-sample coefficient of the cutoff glide (set in init)
     Voice voices[kNumVoices];
     EffectivePatch eff;
     float morphCur = 0.f, effMorph = -1.f;
